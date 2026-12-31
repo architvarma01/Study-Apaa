@@ -156,6 +156,10 @@ class StudyRepository(private val database: StudyDatabase) {
         planDao.deleteById(id)
     }
 
+    suspend fun restorePlan(plan: StudyPlanEntity) {
+        planDao.insert(plan)
+    }
+
     suspend fun saveSession(
         id: Long = 0L,
         subjectId: Long,
@@ -194,6 +198,28 @@ class StudyRepository(private val database: StudyDatabase) {
         sessionDao.deleteById(id)
     }
 
+    suspend fun restoreSession(session: StudySessionEntity) {
+        sessionDao.insert(session)
+    }
+
+    suspend fun insertQuickSession(
+        subjectId: Long,
+        sessionDate: String,
+        durationMinutes: Int,
+        topic: String,
+        notes: String = "",
+    ): StudySessionEntity {
+        val entity = StudySessionEntity(
+            subjectId = subjectId,
+            sessionDate = sessionDate,
+            durationMinutes = durationMinutes.coerceIn(1, 1440),
+            topic = topic.trim(),
+            notes = notes.trim(),
+        )
+        val generatedId = sessionDao.insert(entity)
+        return entity.copy(id = generatedId)
+    }
+
     suspend fun saveDailyReview(
         reviewDate: String,
         mood: Int,
@@ -215,6 +241,10 @@ class StudyRepository(private val database: StudyDatabase) {
 
     suspend fun deleteDailyReview(reviewDate: String) {
         reviewDao.deleteByDate(reviewDate)
+    }
+
+    suspend fun restoreDailyReview(review: DailyReviewEntity) {
+        reviewDao.upsert(review)
     }
 
     suspend fun getSnapshotForBackup(): QuadrupleSnapshot = database.withTransaction {

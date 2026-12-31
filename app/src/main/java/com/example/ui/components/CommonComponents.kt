@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.ObsidianBorder
+import com.example.ui.theme.ObsidianBorderBottomSheen
+import com.example.ui.theme.ObsidianBorderTopSheen
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.TextPrimary
@@ -46,18 +49,32 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
 import com.example.util.DateUtils
 
+/**
+ * Refined obsidian card with optional vertical specular border sheen
+ * for crisp depth without heavy Material elevation shadows.
+ */
 @Composable
 fun ObsidianCard(
     modifier: Modifier = Modifier,
-    borderColor: Color = ObsidianBorder,
+    borderColor: Color? = null,
     containerColor: Color = ObsidianSurface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val stroke = if (borderColor != null) {
+        BorderStroke(1.dp, borderColor)
+    } else {
+        BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(ObsidianBorderTopSheen, ObsidianBorderBottomSheen),
+            ),
+        )
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = stroke,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -72,7 +89,7 @@ fun OfflineStatusPill(modifier: Modifier = Modifier) {
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
         color = EmeraldContainer,
-        border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.28f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -154,7 +171,6 @@ fun EmptyStateCard(
     ObsidianCard(
         modifier = modifier,
         containerColor = ObsidianSurface,
-        borderColor = ObsidianBorder,
     ) {
         Column(
             modifier = Modifier

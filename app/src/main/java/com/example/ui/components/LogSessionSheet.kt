@@ -63,13 +63,17 @@ fun LogSessionSheet(
     subjects: List<SubjectEntity>,
     initialDate: String,
     existing: StudySessionEntity? = null,
+    prefillSubjectId: Long? = null,
+    prefillTopic: String? = null,
     onDismiss: () -> Unit,
     onSave: (id: Long, subjectId: Long, date: String, durationMinutes: Int, topic: String, notes: String) -> Unit,
     onDelete: ((StudySessionEntity) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedSubjectId by remember(existing, subjects) {
-        mutableLongStateOf(existing?.subjectId ?: subjects.firstOrNull()?.id ?: 0L)
+    var selectedSubjectId by remember(existing, subjects, prefillSubjectId) {
+        mutableLongStateOf(
+            existing?.subjectId ?: prefillSubjectId ?: subjects.firstOrNull()?.id ?: 0L,
+        )
     }
     var sessionDate by remember(existing, initialDate) {
         mutableStateOf(existing?.sessionDate ?: initialDate)
@@ -77,7 +81,9 @@ fun LogSessionSheet(
     var durationText by remember(existing) {
         mutableStateOf((existing?.durationMinutes ?: 60).toString())
     }
-    var topic by remember(existing) { mutableStateOf(existing?.topic.orEmpty()) }
+    var topic by remember(existing, prefillTopic) {
+        mutableStateOf(existing?.topic ?: prefillTopic.orEmpty())
+    }
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }

@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +40,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,18 +89,37 @@ fun PlansScreen(
     snackbarHostState: SnackbarHostState,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     var showEditor by remember { mutableStateOf(false) }
     var editingPlan by remember { mutableStateOf<StudyPlanEntity?>(null) }
 
+    LaunchedEffect(state.undoEvent?.id) {
+        val undo = state.undoEvent ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = undo.message,
+            actionLabel = "UNDO",
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            undo.onUndo()
+        }
+        viewModel.clearFeedback()
+    }
+
     LaunchedEffect(state.message, state.error) {
         val msg = state.message ?: state.error
-        if (msg != null) {
+        if (msg != null && state.undoEvent == null) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
         }
     }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
+    val animatedCompletion by animateFloatAsState(
+        targetValue = state.completionFraction,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "plans_completion_bar",
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -112,7 +144,7 @@ fun PlansScreen(
                 }
             }
 
-            // Progress summary card
+            // Progress summary card with spring progress bar
             item {
                 ObsidianCard {
                     Row(
@@ -127,14 +159,23 @@ fun PlansScreen(
                                 color = TextSecondary,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${state.completedCount} / ${state.totalCount} topics",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = TextPrimary,
-                            )
+                            AnimatedContent(
+                                targetState = "${state.completedCount} / ${state.totalCount} topics",
+                                transitionSpec = {
+                                    (fadeIn() + slideInVertically { it / 4 }) togetherWith
+                                        (fadeOut() + slideOutVertically { -it / 4 })
+                                },
+                                label = "plans_count_anim",
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = TextPrimary,
+                                )
+                            }
                         }
                         Text(
-                            text = "${(state.completionFraction * 100).toInt()}%",
+                            text = "${(animatedCompletion * 100).toInt()}%",
                             style = MaterialTheme.typography.titleLarge,
                             color = EmeraldBright,
                         )
@@ -148,7 +189,7 @@ fun PlansScreen(
                             .background(ObsidianSurfaceVariant),
                     ) {
                         LinearProgressIndicator(
-                            progress = { state.completionFraction },
+                            progress = { animatedCompletion },
                             color = EmeraldPrimary,
                             trackColor = Color.Transparent,
                             strokeCap = StrokeCap.Round,
@@ -269,7 +310,7 @@ fun PlansScreen(
                     val subject = subjectMap[plan.subjectId]
                     val isOverdue = !plan.isCompleted && plan.targetDate.isNotEmpty() && plan.targetDate < today
                     ObsidianCard(
-                        borderColor = if (isOverdue) StatusWarning.copy(alpha = 0.35f) else ObsidianBorder,
+                        borderColor = if (isOverdue) StatusWarning.copy(alpha = 0.35f) else null,
                         modifier = Modifier
                             .clickable {
                                 editingPlan = plan
@@ -283,7 +324,10 @@ fun PlansScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             IconButton(
-                                onClick = { viewModel.toggleCompleted(plan) },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleCompleted(plan)
+                                },
                                 modifier = Modifier.testTag("plan_toggle_${plan.id}"),
                             ) {
                                 Icon(
@@ -403,7 +447,7 @@ fun PlansScreen(
                 }
             },
             onDelete = { plan ->
-                viewModel.deletePlan(plan.id)
+                viewModel.deletePlan(plan)
                 showEditor = false
                 editingPlan = null
             },

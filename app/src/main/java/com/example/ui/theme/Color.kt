@@ -2,29 +2,38 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Dark Surface Palette
-val ObsidianBackground = Color(0xFF090D0B)
-val ObsidianSurface = Color(0xFF111814)
-val ObsidianSurfaceElevated = Color(0xFF151E19)
-val ObsidianSurfaceVariant = Color(0xFF1A241E)
-val ObsidianSurfaceHighest = Color(0xFF212E26)
+// Layered Obsidian Dark Surface Hierarchy (deeper architectural depth)
+val ObsidianBackground = Color(0xFF070B09)
+val ObsidianSurface = Color(0xFF101713)
+val ObsidianSurfaceElevated = Color(0xFF141D18)
+val ObsidianSurfaceVariant = Color(0xFF18231C)
+val ObsidianSurfaceHighest = Color(0xFF202E25)
 
-// Crisp Subtle Borders
-val ObsidianBorder = Color(0xFF213027)
-val ObsidianBorderSubtle = Color(0xFF18241D)
-val ObsidianBorderStrong = Color(0xFF2E4436)
+// Crisp Specular Borders & Hairlines
+val ObsidianBorder = Color(0xFF202E25)
+val ObsidianBorderTopSheen = Color(0xFF304438)
+val ObsidianBorderBottomSheen = Color(0xFF16211B)
+val ObsidianBorderSubtle = Color(0xFF16201A)
+val ObsidianBorderStrong = Color(0xFF2E4537)
 
-// Emerald / Neon-Green Accents (used sparingly)
+// Emerald / Neon-Green Accents (restrained, high clarity)
 val EmeraldPrimary = Color(0xFF22C55E)
 val EmeraldBright = Color(0xFF4ADE80)
 val EmeraldMuted = Color(0xFF16A34A)
-val EmeraldContainer = Color(0xFF102A1B)
+val EmeraldContainer = Color(0xFF0F2B1B)
 val OnEmerald = Color(0xFF04140A)
 
+// Heatmap 5-Tier Emerald Intensity Ramp
+val HeatmapLevel0 = Color(0xFF151F19) // 0m
+val HeatmapLevel1 = Color(0xFF123622) // <60m
+val HeatmapLevel2 = Color(0xFF165B34) // 60-119m
+val HeatmapLevel3 = Color(0xFF1E9E52) // 120-239m
+val HeatmapLevel4 = Color(0xFF4ADE80) // 240m+
+
 // High-Contrast Text Tokens
-val TextPrimary = Color(0xFFEDF3EF)
-val TextSecondary = Color(0xFF96A89D)
-val TextTertiary = Color(0xFF63766B)
+val TextPrimary = Color(0xFFEEF4F0)
+val TextSecondary = Color(0xFF94A89C)
+val TextTertiary = Color(0xFF5E7166)
 
 // Semantic Status Colors
 val StatusWarning = Color(0xFFFBBF24)

@@ -1,11 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.FilterChip
@@ -29,7 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,10 +59,17 @@ import com.example.data.local.entity.DailyReviewEntity
 import com.example.data.local.entity.StudySessionEntity
 import com.example.ui.components.DailyReviewSheet
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FollowStatusBadge
 import com.example.ui.components.LogSessionSheet
+import com.example.ui.components.MilestoneBadgesCard
+import com.example.ui.components.MonthlyHeatmapCard
+import com.example.ui.components.MoodEmojiBadge
 import com.example.ui.components.ObsidianCard
+import com.example.ui.components.ReviewMistakeFixRow
 import com.example.ui.components.StatBadge
+import com.example.ui.components.SubjectDistributionBar
 import com.example.ui.components.SubjectDot
+import com.example.ui.components.WeeklyInsightCard
 import com.example.ui.components.obsidianTextFieldColors
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
@@ -61,38 +78,52 @@ import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningContainer
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextTertiary
 import com.example.ui.viewmodel.HistoryTab
 import com.example.ui.viewmodel.HistoryViewModel
+import com.example.ui.viewmodel.SmartFilter
 import com.example.util.DateUtils
+import com.example.util.ReviewCodec
 import java.util.Locale
 
 private val MONTH_NUMBERS = (1..12).map { String.format(Locale.US, "%02d", it) }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel,
     snackbarHostState: SnackbarHostState,
+    onJumpToDate: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editingSession by remember { mutableStateOf<StudySessionEntity?>(null) }
     var editingReview by remember { mutableStateOf<DailyReviewEntity?>(null) }
 
+    LaunchedEffect(state.undoEvent?.id) {
+        val undo = state.undoEvent ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = undo.message,
+            actionLabel = "UNDO",
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            undo.onUndo()
+        }
+        viewModel.clearFeedback()
+    }
+
     LaunchedEffect(state.message) {
         val msg = state.message
-        if (msg != null) {
+        if (msg != null && state.undoEvent == null) {
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessage()
+            viewModel.clearFeedback()
         }
     }
 
     val subjectMap = remember(state.subjects) { state.subjects.associateBy { it.id } }
-    val hasActiveFilters = state.searchQuery.isNotBlank() ||
-        state.selectedYear != null ||
-        state.selectedMonth != null ||
-        state.selectedSubjectId != null
 
     LazyColumn(
         modifier = Modifier
@@ -114,14 +145,92 @@ fun HistoryScreen(
                         color = TextPrimary,
                     )
                     Text(
-                        text = "Search & filter long-term history",
+                        text = "Heatmaps, smart filters & long-term recall",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextTertiary,
                     )
                 }
-                if (hasActiveFilters) {
-                    TextButton(onClick = { viewModel.clearFilters() }) {
-                        Text("Reset", color = EmeraldBright)
+                if (state.activeFilterCount > 0) {
+                    TextButton(
+                        onClick = { viewModel.clearFilters() },
+                        modifier = Modifier.testTag("history_reset_filters"),
+                    ) {
+                        Text("Reset (${state.activeFilterCount})", color = EmeraldBright)
+                    }
+                }
+            }
+        }
+
+        // Monthly Contribution Heatmap
+        item {
+            MonthlyHeatmapCard(
+                yearMonth = state.heatmapYearMonth,
+                dayStatsMap = state.dayStatsMap,
+                goalMinutes = state.dailyGoalMinutes,
+                selectedIsoDate = state.selectedHeatmapDate,
+                onPreviousMonth = { viewModel.shiftHeatmapMonth(-1) },
+                onNextMonth = { viewModel.shiftHeatmapMonth(1) },
+                onSelectDay = { viewModel.toggleHeatmapDate(it) },
+            )
+        }
+
+        // Weekly Insights & 30-day Blocker Trends
+        item {
+            WeeklyInsightCard(insight = state.weeklyInsight)
+        }
+
+        // Quiet Milestone Badges shelf
+        item {
+            MilestoneBadgesCard(badges = state.milestoneBadges)
+        }
+
+        // Animated selected day inspector strip
+        item {
+            val selectedIso = state.selectedHeatmapDate
+            AnimatedVisibility(
+                visible = selectedIso != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                if (selectedIso != null) {
+                    val stat = state.dayStatsMap[selectedIso]
+                    ObsidianCard(borderColor = EmeraldPrimary.copy(alpha = 0.45f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = DateUtils.formatDisplayFull(selectedIso),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                )
+                                val summary = buildString {
+                                    append(DateUtils.formatDuration(stat?.minutes ?: 0))
+                                    append(" · ")
+                                    val count = stat?.sessionCount ?: 0
+                                    append("$count session${if (count == 1) "" else "s"}")
+                                    stat?.mood?.let { append(" · Mood $it/5") }
+                                }
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EmeraldBright,
+                                )
+                            }
+                            Row {
+                                TextButton(onClick = { viewModel.clearHeatmapDate() }) {
+                                    Text("Clear", color = TextSecondary)
+                                }
+                                TextButton(
+                                    onClick = { onJumpToDate(selectedIso) },
+                                    modifier = Modifier.testTag("heatmap_view_day_button"),
+                                ) {
+                                    Text("View Day", color = EmeraldBright)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -167,7 +276,7 @@ fun HistoryScreen(
                         if (state.activeTab == HistoryTab.SESSIONS) {
                             "Search topics, notes, subjects..."
                         } else {
-                            "Search wins, blockers, dates..."
+                            "Search wins, mistakes, fixes, dates..."
                         },
                     )
                 },
@@ -195,6 +304,31 @@ fun HistoryScreen(
                     .fillMaxWidth()
                     .testTag("history_search_input"),
             )
+        }
+
+        // Smart Filter Chips row (combinable!)
+        item {
+            val applicableSmartFilters = SmartFilter.entries.filter {
+                if (state.activeTab == HistoryTab.SESSIONS) it.forSessions else it.forReviews
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                applicableSmartFilters.forEach { sf ->
+                    val selected = sf in state.activeSmartFilters
+                    FilterChip(
+                        selected = selected,
+                        onClick = { viewModel.toggleSmartFilter(sf) },
+                        label = { Text(sf.label) },
+                        colors = historyChipColors(),
+                        border = historyChipBorder(selected),
+                        modifier = Modifier.testTag("smart_filter_${sf.name.lowercase()}"),
+                    )
+                }
+            }
         }
 
         // Year filter row
@@ -323,11 +457,88 @@ fun HistoryScreen(
                     )
                     StatBadge(
                         label = "AVG MOOD",
-                        value = state.averageMood?.let { String.format(Locale.US, "%.1f/5", it) } ?: "—",
+                        value = state.averageMood?.let {
+                            val opt = ReviewCodec.moodFor(kotlin.math.round(it).toInt().coerceIn(1, 5))
+                            "${opt.emoji} ${String.format(Locale.US, "%.1f", it)}"
+                        } ?: "—",
+                        accent = EmeraldBright,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatBadge(
+                        label = "FOLLOW RATE",
+                        value = state.followRatePercent?.let { "$it%" } ?: "—",
                         accent = EmeraldBright,
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
+
+        // Top Repeat Mistake accountability strip (reviews tab only)
+        if (state.activeTab == HistoryTab.REVIEWS && state.topRepeatMistake != null && state.topRepeatMistakeCount > 0) {
+            item {
+                ObsidianCard(
+                    borderColor = StatusWarning.copy(alpha = 0.35f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = StatusWarningContainer,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Flag,
+                                    contentDescription = "Top repeat mistake",
+                                    tint = StatusWarning,
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(16.dp),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "TOP REPEAT MISTAKE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusWarning,
+                                )
+                                Text(
+                                    text = state.topRepeatMistake!!,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = StatusWarningContainer,
+                            border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = "${state.topRepeatMistakeCount}× logged",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusWarning,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subject Time Distribution Bar (sessions tab only)
+        if (state.activeTab == HistoryTab.SESSIONS && state.subjectDistribution.isNotEmpty()) {
+            item {
+                SubjectDistributionBar(items = state.subjectDistribution)
             }
         }
 
@@ -338,7 +549,7 @@ fun HistoryScreen(
                     EmptyStateCard(
                         icon = Icons.Outlined.History,
                         title = "No matching sessions",
-                        description = if (hasActiveFilters) {
+                        description = if (state.activeFilterCount > 0) {
                             "Try clearing filters or broadening your search term."
                         } else {
                             "Your complete offline study history will build up here over time."
@@ -431,8 +642,11 @@ fun HistoryScreen(
                 }
             } else {
                 items(state.filteredReviews, key = { "hist_r_${it.reviewDate}" }) { review ->
+                    val parsed = remember(review) { ReviewCodec.parse(review) }
                     ObsidianCard(
-                        modifier = Modifier.clickable { editingReview = review },
+                        modifier = Modifier
+                            .clickable { editingReview = review }
+                            .testTag("history_review_card_${review.reviewDate}"),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -445,44 +659,45 @@ fun HistoryScreen(
                                 color = TextSecondary,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = EmeraldContainer,
-                                ) {
-                                    Text(
-                                        text = "MOOD ${review.mood}/5",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldBright,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    )
+                                parsed.followStatus?.let { status ->
+                                    FollowStatusBadge(status = status)
                                 }
-                                if (review.blockerTag != "None") {
+                                MoodEmojiBadge(mood = review.mood)
+                            }
+                        }
+                        if (parsed.mistake != "None" || parsed.fix.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            ReviewMistakeFixRow(
+                                mistake = parsed.mistake,
+                                fix = parsed.fix,
+                            )
+                        }
+                        if (parsed.wins.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                parsed.wins.forEach { win ->
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = StatusWarning.copy(alpha = 0.14f),
+                                        color = ObsidianSurfaceVariant,
+                                        border = BorderStroke(1.dp, ObsidianBorder),
                                     ) {
                                         Text(
-                                            text = review.blockerTag,
+                                            text = win,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = StatusWarning,
+                                            color = TextPrimary,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                         )
                                     }
                                 }
                             }
                         }
-                        if (review.keyWin.isNotBlank()) {
+                        if (parsed.note.isNotBlank()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = review.keyWin,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = TextPrimary,
-                            )
-                        }
-                        if (review.notes.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = review.notes,
+                                text = parsed.note,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextTertiary,
                             )
@@ -507,7 +722,7 @@ fun HistoryScreen(
                 }
             },
             onDelete = {
-                viewModel.deleteSession(it.id)
+                viewModel.deleteSession(it)
                 editingSession = null
             },
         )
@@ -517,6 +732,13 @@ fun HistoryScreen(
         DailyReviewSheet(
             reviewDate = review.reviewDate,
             existing = review,
+            previousFix = viewModel.previousFixBefore(review.reviewDate, state.allReviews),
+            customMistakeChips = state.customMistakeChips,
+            customFixChips = state.customFixChips,
+            onAddCustomMistake = { viewModel.addCustomMistakeChip(it) },
+            onRemoveCustomMistake = { viewModel.removeCustomMistakeChip(it) },
+            onAddCustomFix = { viewModel.addCustomFixChip(it) },
+            onRemoveCustomFix = { viewModel.removeCustomFixChip(it) },
             onDismiss = { editingReview = null },
             onSave = { mood, keyWin, blockerTag, notes ->
                 viewModel.saveReview(review.reviewDate, mood, keyWin, blockerTag, notes) {
@@ -524,7 +746,7 @@ fun HistoryScreen(
                 }
             },
             onDelete = {
-                viewModel.deleteReview(review.reviewDate)
+                viewModel.deleteReview(review)
                 editingReview = null
             },
         )

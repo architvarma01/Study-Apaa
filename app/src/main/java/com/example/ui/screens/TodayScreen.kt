@@ -1,11 +1,23 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,18 +40,24 @@ import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,27 +75,39 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.StudySessionEntity
 import com.example.data.local.entity.SubjectEntity
+import com.example.ui.components.DailyGoalSheet
 import com.example.ui.components.DailyReviewSheet
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ExamCountdownBanner
+import com.example.ui.components.ExamMilestoneSheet
+import com.example.ui.components.FollowStatusBadge
 import com.example.ui.components.IsoDatePickerDialog
 import com.example.ui.components.LogSessionSheet
+import com.example.ui.components.MoodEmojiBadge
 import com.example.ui.components.ObsidianCard
 import com.example.ui.components.OfflineStatusPill
+import com.example.ui.components.QuickLogStrip
+import com.example.ui.components.ReviewMistakeFixRow
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.StudyGoalRing
 import com.example.ui.components.SubjectDot
 import com.example.ui.components.SubjectEditorSheet
+import com.example.ui.components.WeeklyActivityStrip
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.NumericDisplayStyle
 import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianBorderStrong
+import com.example.ui.theme.ObsidianBorderBottomSheen
+import com.example.ui.theme.ObsidianBorderTopSheen
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceElevated
 import com.example.ui.theme.ObsidianSurfaceVariant
@@ -89,25 +119,54 @@ import com.example.ui.theme.TextTertiary
 import com.example.ui.viewmodel.SubjectProgress
 import com.example.ui.viewmodel.TodayViewModel
 import com.example.util.DateUtils
+import com.example.util.ReviewCodec
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(
     viewModel: TodayViewModel,
     snackbarHostState: SnackbarHostState,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
 
     var showDatePicker by remember { mutableStateOf(false) }
+    var showGoalSheet by remember { mutableStateOf(false) }
+    var showExamSheet by remember { mutableStateOf(false) }
     var showLogSessionSheet by remember { mutableStateOf(false) }
+    var prevGoalReached by remember { mutableStateOf(false) }
     var editingSession by remember { mutableStateOf<StudySessionEntity?>(null) }
+    var prefillSubjectId by remember { mutableStateOf<Long?>(null) }
+    var prefillTopic by remember { mutableStateOf<String?>(null) }
     var showReviewSheet by remember { mutableStateOf(false) }
     var showSubjectEditor by remember { mutableStateOf(false) }
     var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
     var showArchivedSubjects by remember { mutableStateOf(false) }
 
+    val isGoalReachedNow = state.dayTotalMinutes >= state.dailyGoalMinutes && state.dailyGoalMinutes > 0
+    LaunchedEffect(isGoalReachedNow) {
+        if (isGoalReachedNow && !prevGoalReached && state.daySessions.isNotEmpty()) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        prevGoalReached = isGoalReachedNow
+    }
+
+    LaunchedEffect(state.undoEvent?.id) {
+        val undo = state.undoEvent ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = undo.message,
+            actionLabel = "UNDO",
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            undo.onUndo()
+        }
+        viewModel.clearFeedback()
+    }
+
     LaunchedEffect(state.message, state.error) {
         val msg = state.message ?: state.error
-        if (msg != null) {
+        if (msg != null && state.undoEvent == null) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
         }
@@ -150,7 +209,10 @@ fun TodayScreen(
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = ObsidianSurface,
-                border = BorderStroke(1.dp, ObsidianBorder),
+                border = BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(listOf(ObsidianBorderTopSheen, ObsidianBorderBottomSheen)),
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -209,12 +271,30 @@ fun TodayScreen(
             }
         }
 
-        // Hero focus card with subtle emerald radial atmospheric glow
+        // Exam Countdown & Auto Daily Pace banner
         item {
+            ExamCountdownBanner(
+                countdown = state.examCountdown,
+                onClick = { showExamSheet = true },
+            )
+        }
+
+        // Upgraded Hero Card: Goal Ring + Animated Time + Streaks + 7-Day Activity Strip
+        item {
+            val remainingMinutes = (state.dailyGoalMinutes - state.dayTotalMinutes).coerceAtLeast(0)
+            val goalReached = state.dayTotalMinutes >= state.dailyGoalMinutes && state.dailyGoalMinutes > 0
             Surface(
                 shape = MaterialTheme.shapes.extraLarge,
                 color = ObsidianSurfaceElevated,
-                border = BorderStroke(1.dp, ObsidianBorderStrong),
+                border = BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            if (goalReached) EmeraldPrimary.copy(alpha = 0.55f) else ObsidianBorderTopSheen,
+                            ObsidianBorderBottomSheen,
+                        ),
+                    ),
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -224,71 +304,131 @@ fun TodayScreen(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        EmeraldPrimary.copy(alpha = 0.14f),
+                                        EmeraldPrimary.copy(alpha = if (goalReached) 0.2f else 0.12f),
                                         Color.Transparent,
                                     ),
-                                    center = Offset(size.width * 0.85f, size.height * 0.1f),
-                                    radius = size.width * 0.7f,
+                                    center = Offset(size.width * 0.85f, size.height * 0.18f),
+                                    radius = size.width * 0.72f,
                                 ),
-                                radius = size.width * 0.7f,
-                                center = Offset(size.width * 0.85f, size.height * 0.1f),
+                                radius = size.width * 0.72f,
+                                center = Offset(size.width * 0.85f, size.height * 0.18f),
                             )
                         }
-                        .padding(20.dp),
+                        .padding(18.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (state.isToday) "LOGGED TODAY" else "LOGGED ON ${state.selectedDate}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = DateUtils.formatDuration(state.dayTotalMinutes),
-                                style = NumericDisplayStyle,
-                                color = TextPrimary,
-                            )
+                            AnimatedContent(
+                                targetState = DateUtils.formatDuration(state.dayTotalMinutes),
+                                transitionSpec = {
+                                    (fadeIn() + slideInVertically { it / 3 }) togetherWith
+                                        (fadeOut() + slideOutVertically { -it / 3 })
+                                },
+                                label = "today_total_anim",
+                            ) { formatted ->
+                                Text(
+                                    text = formatted,
+                                    style = NumericDisplayStyle,
+                                    color = TextPrimary,
+                                )
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${state.daySessions.size} session${if (state.daySessions.size == 1) "" else "s"} logged",
+                                text = if (goalReached) {
+                                    "Goal reached · ${state.daySessions.size} session${if (state.daySessions.size == 1) "" else "s"}"
+                                } else {
+                                    "${DateUtils.formatDuration(remainingMinutes)} left · tap ring to edit"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
+                                color = if (goalReached) EmeraldBright else TextSecondary,
                             )
-                        }
-
-                        if (state.streakDays > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = EmeraldContainer,
-                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = EmeraldContainer,
+                                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.3f)),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.LocalFireDepartment,
-                                        contentDescription = "Study streak",
-                                        tint = EmeraldBright,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = "${state.streakDays}d",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = EmeraldBright,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.LocalFireDepartment,
+                                            contentDescription = "Current streak",
+                                            tint = EmeraldBright,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = "${state.streakDays}d streak",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldBright,
+                                        )
+                                    }
+                                }
+                                if (state.longestStreakDays > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = ObsidianSurfaceVariant,
+                                        border = BorderStroke(1.dp, ObsidianBorder),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.EmojiEvents,
+                                                contentDescription = "Best streak",
+                                                tint = StatusWarning,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                            Text(
+                                                text = "Best ${state.longestStreakDays}d",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        StudyGoalRing(
+                            loggedMinutes = state.dayTotalMinutes,
+                            goalMinutes = state.dailyGoalMinutes,
+                            onClick = { showGoalSheet = true },
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.65f))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    WeeklyActivityStrip(
+                        days = state.weeklyStrip,
+                        selectedIsoDate = state.selectedDate,
+                        goalMinutes = state.dailyGoalMinutes,
+                        onSelectDate = { viewModel.selectDate(it) },
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -301,6 +441,8 @@ fun TodayScreen(
                                     showSubjectEditor = true
                                 } else {
                                     editingSession = null
+                                    prefillSubjectId = null
+                                    prefillTopic = null
                                     showLogSessionSheet = true
                                 }
                             },
@@ -331,7 +473,7 @@ fun TodayScreen(
                             onClick = { showReviewSheet = true },
                             border = BorderStroke(
                                 1.dp,
-                                if (state.dayReview != null) EmeraldPrimary.copy(alpha = 0.5f) else ObsidianBorderStrong,
+                                if (state.dayReview != null) EmeraldPrimary.copy(alpha = 0.5f) else ObsidianBorderTopSheen,
                             ),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
@@ -368,13 +510,30 @@ fun TodayScreen(
             }
         }
 
-        // Daily Review summary if present
+        // 1-Tap Quick Log & Repeat Last Topic Strip
+        if (state.quickLogPresets.isNotEmpty()) {
+            item {
+                QuickLogStrip(
+                    presets = state.quickLogPresets,
+                    onQuickLog = { preset ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.quickLogPreset(preset)
+                    },
+                )
+            }
+        }
+
+        // Daily Review summary OR Yesterday's Fix reminder nudge
         if (state.dayReview != null) {
             val review = state.dayReview!!
             item {
+                val parsed = remember(review) { ReviewCodec.parse(review) }
                 ObsidianCard(
                     borderColor = EmeraldPrimary.copy(alpha = 0.3f),
-                    modifier = Modifier.clickable { showReviewSheet = true },
+                    modifier = Modifier
+                        .clickable { showReviewSheet = true }
+                        .animateContentSize()
+                        .testTag("today_review_summary_card"),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -386,47 +545,96 @@ fun TodayScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = EmeraldBright,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = ObsidianSurfaceVariant,
-                            ) {
-                                Text(
-                                    text = "MOOD ${review.mood}/5",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            parsed.followStatus?.let { status ->
+                                FollowStatusBadge(status = status)
                             }
-                            if (review.blockerTag != "None") {
+                            MoodEmojiBadge(mood = review.mood)
+                        }
+                    }
+                    if (parsed.mistake != "None" || parsed.fix.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ReviewMistakeFixRow(
+                            mistake = parsed.mistake,
+                            fix = parsed.fix,
+                        )
+                    }
+                    if (parsed.wins.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            parsed.wins.forEach { win ->
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = StatusWarning.copy(alpha = 0.14f),
+                                    color = ObsidianSurfaceVariant,
+                                    border = BorderStroke(1.dp, ObsidianBorder),
                                 ) {
                                     Text(
-                                        text = review.blockerTag,
+                                        text = win,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = StatusWarning,
+                                        color = TextPrimary,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
                             }
                         }
                     }
-                    if (review.keyWin.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                    if (parsed.note.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = review.keyWin,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextPrimary,
-                        )
-                    }
-                    if (review.notes.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = review.notes,
+                            text = parsed.note,
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
+                        )
+                    }
+                }
+            }
+        } else if (!state.previousReviewFix.isNullOrBlank()) {
+            val prevFix = state.previousReviewFix!!
+            item {
+                ObsidianCard(
+                    borderColor = ObsidianBorderTopSheen,
+                    modifier = Modifier
+                        .clickable { showReviewSheet = true }
+                        .testTag("yesterday_fix_reminder_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = null,
+                                tint = EmeraldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = "TODAY'S FOCUS FROM YESTERDAY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldBright,
+                                )
+                                Text(
+                                    text = prevFix,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Check in",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EmeraldBright,
                         )
                     }
                 }
@@ -456,6 +664,8 @@ fun TodayScreen(
                     modifier = Modifier
                         .clickable {
                             editingSession = session
+                            prefillSubjectId = null
+                            prefillTopic = null
                             showLogSessionSheet = true
                         }
                         .testTag("session_card_${session.id}"),
@@ -500,7 +710,7 @@ fun TodayScreen(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = EmeraldContainer,
-                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f)),
+                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.28f)),
                         ) {
                             Text(
                                 text = DateUtils.formatDuration(session.durationMinutes),
@@ -514,7 +724,7 @@ fun TodayScreen(
             }
         }
 
-        // Due Today / Overdue Plans preview
+        // Due Today / Overdue Plans preview with quick-log sync button
         if (state.dueTodayPlans.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -527,25 +737,34 @@ fun TodayScreen(
                 val subject = subjectMap[plan.subjectId]
                 val isOverdue = plan.targetDate.isNotEmpty() && plan.targetDate < DateUtils.todayIso()
                 ObsidianCard(
-                    borderColor = if (isOverdue) StatusWarning.copy(alpha = 0.35f) else ObsidianBorder,
-                    modifier = Modifier.clickable { viewModel.togglePlanCompleted(plan.id, true) },
+                    borderColor = if (isOverdue) StatusWarning.copy(alpha = 0.35f) else null,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            imageVector = if (plan.isCompleted) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                            contentDescription = "Mark complete",
-                            tint = if (plan.isCompleted) EmeraldBright else TextSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.togglePlanCompleted(plan, true)
+                            },
+                            modifier = Modifier.testTag("due_complete_${plan.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (plan.isCompleted) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                contentDescription = "Mark complete",
+                                tint = if (plan.isCompleted) EmeraldBright else TextSecondary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = plan.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -558,6 +777,22 @@ fun TodayScreen(
                                     color = if (isOverdue) StatusWarning else TextSecondary,
                                 )
                             }
+                        }
+                        IconButton(
+                            onClick = {
+                                editingSession = null
+                                prefillSubjectId = plan.subjectId
+                                prefillTopic = plan.title
+                                showLogSessionSheet = true
+                            },
+                            modifier = Modifier.testTag("due_quick_log_${plan.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PostAdd,
+                                contentDescription = "Log session for this topic",
+                                tint = EmeraldBright,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -648,55 +883,59 @@ fun TodayScreen(
         // Archived Subjects collapsible toggle
         if (state.archivedSubjects.isNotEmpty()) {
             item {
-                TextButton(
-                    onClick = { showArchivedSubjects = !showArchivedSubjects },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Archive,
-                        contentDescription = null,
-                        tint = TextTertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (showArchivedSubjects) {
-                            "Hide Archived (${state.archivedSubjects.size})"
-                        } else {
-                            "Show Archived (${state.archivedSubjects.size})"
-                        },
-                        color = TextTertiary,
-                    )
-                }
-            }
-            if (showArchivedSubjects) {
-                items(state.archivedSubjects, key = { "archived_${it.id}" }) { subject ->
-                    ObsidianCard(borderColor = ObsidianBorder.copy(alpha = 0.6f)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                SubjectDot(colorHex = subject.colorHex)
-                                Text(
-                                    text = subject.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextSecondary,
-                                )
-                            }
-                            TextButton(onClick = { viewModel.setSubjectArchived(subject.id, false) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Unarchive,
-                                    contentDescription = "Restore subject",
-                                    tint = EmeraldBright,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Restore", color = EmeraldBright)
+                Column(modifier = Modifier.animateContentSize()) {
+                    TextButton(
+                        onClick = { showArchivedSubjects = !showArchivedSubjects },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Archive,
+                            contentDescription = null,
+                            tint = TextTertiary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showArchivedSubjects) {
+                                "Hide Archived (${state.archivedSubjects.size})"
+                            } else {
+                                "Show Archived (${state.archivedSubjects.size})"
+                            },
+                            color = TextTertiary,
+                        )
+                    }
+                    if (showArchivedSubjects) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            state.archivedSubjects.forEach { subject ->
+                                ObsidianCard(borderColor = ObsidianBorder.copy(alpha = 0.6f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            SubjectDot(colorHex = subject.colorHex)
+                                            Text(
+                                                text = subject.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = TextSecondary,
+                                            )
+                                        }
+                                        TextButton(onClick = { viewModel.setSubjectArchived(subject.id, false) }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Unarchive,
+                                                contentDescription = "Restore subject",
+                                                tint = EmeraldBright,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Restore", color = EmeraldBright)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -715,28 +954,60 @@ fun TodayScreen(
         )
     }
 
+    if (showGoalSheet) {
+        DailyGoalSheet(
+            currentMinutes = state.dailyGoalMinutes,
+            onDismiss = { showGoalSheet = false },
+            onSave = { mins ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.setDailyGoalMinutes(mins)
+                showGoalSheet = false
+            },
+        )
+    }
+
+    if (showExamSheet) {
+        ExamMilestoneSheet(
+            currentName = state.examCountdown.examName,
+            currentDateIso = state.examCountdown.examDateIso,
+            remainingTargetMinutes = state.examCountdown.remainingTargetMinutes,
+            onDismiss = { showExamSheet = false },
+            onSave = { name, dateIso ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.setExamMilestone(name, dateIso)
+                showExamSheet = false
+            },
+            onClear = {
+                viewModel.clearExamMilestone()
+                showExamSheet = false
+            },
+        )
+    }
+
     if (showLogSessionSheet) {
-        val availableSubjects = if (editingSession != null) {
-            state.allSubjects
-        } else {
-            state.activeSubjects
-        }
+        val availableSubjects = if (editingSession != null) state.allSubjects else state.activeSubjects
         LogSessionSheet(
             subjects = availableSubjects,
             initialDate = state.selectedDate,
             existing = editingSession,
+            prefillSubjectId = prefillSubjectId,
+            prefillTopic = prefillTopic,
             onDismiss = {
                 showLogSessionSheet = false
                 editingSession = null
+                prefillSubjectId = null
+                prefillTopic = null
             },
             onSave = { id, subjectId, date, duration, topic, notes ->
                 viewModel.saveSession(id, subjectId, date, duration, topic, notes) {
                     showLogSessionSheet = false
                     editingSession = null
+                    prefillSubjectId = null
+                    prefillTopic = null
                 }
             },
             onDelete = { session ->
-                viewModel.deleteSession(session.id)
+                viewModel.deleteSession(session)
                 showLogSessionSheet = false
                 editingSession = null
             },
@@ -747,9 +1018,22 @@ fun TodayScreen(
         DailyReviewSheet(
             reviewDate = state.selectedDate,
             existing = state.dayReview,
+            previousFix = state.previousReviewFix,
+            customMistakeChips = state.customMistakeChips,
+            customFixChips = state.customFixChips,
+            onAddCustomMistake = { viewModel.addCustomMistakeChip(it) },
+            onRemoveCustomMistake = { viewModel.removeCustomMistakeChip(it) },
+            onAddCustomFix = { viewModel.addCustomFixChip(it) },
+            onRemoveCustomFix = { viewModel.removeCustomFixChip(it) },
             onDismiss = { showReviewSheet = false },
             onSave = { mood, keyWin, blockerTag, notes ->
                 viewModel.saveDailyReview(state.selectedDate, mood, keyWin, blockerTag, notes) {
+                    showReviewSheet = false
+                }
+            },
+            onDelete = state.dayReview?.let { rev ->
+                {
+                    viewModel.deleteDailyReview(rev)
                     showReviewSheet = false
                 }
             },
@@ -789,6 +1073,12 @@ private fun SubjectProgressCard(
     onClick: () -> Unit,
 ) {
     val accentColor = Color(progress.subject.colorHex)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.progressFraction,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "subject_progress_${progress.subject.id}",
+    )
+
     ObsidianCard(
         modifier = Modifier
             .clickable(onClick = onClick)
@@ -835,7 +1125,7 @@ private fun SubjectProgressCard(
                 .background(ObsidianSurfaceVariant),
         ) {
             LinearProgressIndicator(
-                progress = { progress.progressFraction },
+                progress = { animatedProgress },
                 color = accentColor,
                 trackColor = Color.Transparent,
                 strokeCap = StrokeCap.Round,

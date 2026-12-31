@@ -7,6 +7,7 @@ import com.example.data.backup.BackupManager
 import com.example.data.backup.BackupPreview
 import com.example.data.backup.BackupStats
 import com.example.data.backup.RestoreMode
+import com.example.data.local.SettingsStore
 import com.example.data.repository.StudyRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +27,7 @@ data class BackupUiState(
 class BackupViewModel(
     private val repository: StudyRepository,
     private val backupManager: BackupManager,
+    private val settingsStore: SettingsStore,
 ) : ViewModel() {
 
     private val _isWorking = MutableStateFlow(false)
@@ -81,6 +83,11 @@ class BackupViewModel(
                     plans = snap.plans,
                     sessions = snap.sessions,
                     reviews = snap.reviews,
+                    dailyGoalMinutes = settingsStore.dailyGoalMinutes.value,
+                    examName = settingsStore.examName.value.takeIf { it.isNotBlank() },
+                    examDateIso = settingsStore.examDateIso.value.takeIf { it.isNotBlank() },
+                    customMistakeChips = settingsStore.customMistakeChips.value.takeIf { it.isNotEmpty() },
+                    customFixChips = settingsStore.customFixChips.value.takeIf { it.isNotEmpty() },
                 )
                 backupManager.exportToUri(uri, payload, asZip).getOrThrow()
                 payload.totalRecords
@@ -121,6 +128,16 @@ class BackupViewModel(
             _pendingRestore.value = null
             runCatching {
                 repository.restoreFromBackup(preview.payload, mode)
+                preview.payload.dailyGoalMinutes?.let { settingsStore.setDailyGoalMinutes(it) }
+                if (!preview.payload.examName.isNullOrBlank() && !preview.payload.examDateIso.isNullOrBlank()) {
+                    settingsStore.setExamMilestone(preview.payload.examName, preview.payload.examDateIso)
+                }
+                if (preview.payload.customMistakeChips != null || preview.payload.customFixChips != null) {
+                    settingsStore.replaceCustomChips(
+                        mistakes = preview.payload.customMistakeChips,
+                        fixes = preview.payload.customFixChips,
+                    )
+                }
             }.onSuccess {
                 val action = if (mode == RestoreMode.REPLACE_ALL) "Restored" else "Merged"
                 _feedback.value = "$action ${preview.payload.totalRecords} record(s) successfully." to null

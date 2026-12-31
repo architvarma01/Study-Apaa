@@ -121,6 +121,11 @@ class BackupManager(private val context: Context) {
         plans: List<StudyPlanEntity>,
         sessions: List<StudySessionEntity>,
         reviews: List<DailyReviewEntity>,
+        dailyGoalMinutes: Int? = null,
+        examName: String? = null,
+        examDateIso: String? = null,
+        customMistakeChips: List<String>? = null,
+        customFixChips: List<String>? = null,
     ): BackupPayload = BackupPayload(
         formatVersion = FORMAT_VERSION,
         databaseVersion = StudyDatabase.DB_VERSION,
@@ -130,6 +135,11 @@ class BackupManager(private val context: Context) {
         plans = plans,
         sessions = sessions,
         reviews = reviews,
+        dailyGoalMinutes = dailyGoalMinutes,
+        examName = examName,
+        examDateIso = examDateIso,
+        customMistakeChips = customMistakeChips,
+        customFixChips = customFixChips,
     )
 
     private fun readBoundedBytes(uri: Uri): ByteArray {
@@ -195,6 +205,25 @@ class BackupManager(private val context: Context) {
         root.put("databaseVersion", payload.databaseVersion)
         root.put("exportedAtMillis", payload.exportedAtMillis)
         root.put("appVersionName", payload.appVersionName)
+        if (payload.dailyGoalMinutes != null) {
+            root.put("dailyGoalMinutes", payload.dailyGoalMinutes)
+        }
+        if (!payload.examName.isNullOrBlank()) {
+            root.put("examName", payload.examName)
+        }
+        if (!payload.examDateIso.isNullOrBlank()) {
+            root.put("examDateIso", payload.examDateIso)
+        }
+        if (!payload.customMistakeChips.isNullOrEmpty()) {
+            val arr = JSONArray()
+            payload.customMistakeChips.forEach { arr.put(it) }
+            root.put("customMistakeChips", arr)
+        }
+        if (!payload.customFixChips.isNullOrEmpty()) {
+            val arr = JSONArray()
+            payload.customFixChips.forEach { arr.put(it) }
+            root.put("customFixChips", arr)
+        }
 
         val subjectsArr = JSONArray()
         payload.subjects.forEach { s ->
@@ -387,6 +416,29 @@ class BackupManager(private val context: Context) {
             )
         }
 
+        val dailyGoalMinutes = if (root.has("dailyGoalMinutes") && !root.isNull("dailyGoalMinutes")) {
+            root.optInt("dailyGoalMinutes", 240).coerceIn(15, 960)
+        } else {
+            null
+        }
+        val examName = if (root.has("examName") && !root.isNull("examName")) {
+            root.optString("examName", "").trim().takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val examDateIso = if (root.has("examDateIso") && !root.isNull("examDateIso")) {
+            root.optString("examDateIso", "").trim().takeIf { DateUtils.isValidIso(it) }
+        } else {
+            null
+        }
+
+        val customMistakeChips = root.optJSONArray("customMistakeChips")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i, "").trim().takeIf { it.isNotEmpty() } }
+        }
+        val customFixChips = root.optJSONArray("customFixChips")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i, "").trim().takeIf { it.isNotEmpty() } }
+        }
+
         return BackupPayload(
             formatVersion = formatVersion,
             databaseVersion = dbVersion,
@@ -396,6 +448,11 @@ class BackupManager(private val context: Context) {
             plans = plans,
             sessions = sessions,
             reviews = reviews,
+            dailyGoalMinutes = dailyGoalMinutes,
+            examName = examName,
+            examDateIso = examDateIso,
+            customMistakeChips = customMistakeChips,
+            customFixChips = customFixChips,
         )
     }
 

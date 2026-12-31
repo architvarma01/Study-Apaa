@@ -155,4 +155,117 @@ object DateUtils {
             String.format(Locale.US, "%.1fh", hours)
         }
     }
+
+    fun currentYearMonth(): String = todayIso().substring(0, 7)
+
+    fun yearMonthOf(iso: String): String = if (iso.length >= 7) iso.substring(0, 7) else currentYearMonth()
+
+    fun dayNumber(iso: String): Int = iso.substringAfterLast("-").toIntOrNull() ?: 1
+
+    fun shiftYearMonth(yearMonth: String, deltaMonths: Int): String {
+        val parts = yearMonth.split("-")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
+        val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, m)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 12)
+            add(Calendar.MONTH, deltaMonths)
+        }
+        return String.format(
+            Locale.US,
+            "%04d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+        )
+    }
+
+    fun daysInMonth(yearMonth: String): Int {
+        val parts = yearMonth.split("-")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
+        val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, m)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        return cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+
+    /**
+     * Returns 0 for Monday .. 6 for Sunday for the 1st day of the given yyyy-MM month.
+     */
+    fun firstWeekdayOffsetMonday(yearMonth: String): Int {
+        val parts = yearMonth.split("-")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
+        val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, m)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 12)
+        }
+        return when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> 0
+            Calendar.TUESDAY -> 1
+            Calendar.WEDNESDAY -> 2
+            Calendar.THURSDAY -> 3
+            Calendar.FRIDAY -> 4
+            Calendar.SATURDAY -> 5
+            Calendar.SUNDAY -> 6
+            else -> 0
+        }
+    }
+
+    fun isoForMonthDay(yearMonth: String, dayOfMonth: Int): String =
+        String.format(Locale.US, "%s-%02d", yearMonth, dayOfMonth)
+
+    fun lastNDatesEnding(endIso: String, count: Int): List<String> {
+        return (count - 1 downTo 0).map { offset -> addDays(endIso, -offset) }
+    }
+
+    fun weekdayLetter(iso: String): String {
+        val d = parseIso(iso) ?: return ""
+        val cal = Calendar.getInstance().apply { time = d }
+        return when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> "M"
+            Calendar.TUESDAY -> "T"
+            Calendar.WEDNESDAY -> "W"
+            Calendar.THURSDAY -> "T"
+            Calendar.FRIDAY -> "F"
+            Calendar.SATURDAY -> "S"
+            Calendar.SUNDAY -> "S"
+            else -> ""
+        }
+    }
+
+    fun computeLongestStreak(sortedUniqueDates: Collection<String>): Int {
+        if (sortedUniqueDates.isEmpty()) return 0
+        val sorted = sortedUniqueDates.distinct().sorted()
+        var best = 1
+        var current = 1
+        for (i in 1 until sorted.size) {
+            if (addDays(sorted[i - 1], 1) == sorted[i]) {
+                current++
+                if (current > best) best = current
+            } else {
+                current = 1
+            }
+        }
+        return best
+    }
+
+    fun daysBetween(fromIso: String, toIso: String): Int {
+        val fromUtc = isoToUtcMillis(fromIso)
+        val toUtc = isoToUtcMillis(toIso)
+        val diffMs = toUtc - fromUtc
+        return (diffMs / 86_400_000L).toInt()
+    }
+
+    fun weekdayShortName(iso: String): String {
+        val d = parseIso(iso) ?: return ""
+        val fmt = SimpleDateFormat("EEE", Locale.getDefault())
+        return fmt.format(d)
+    }
 }

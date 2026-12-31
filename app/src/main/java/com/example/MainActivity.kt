@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         val factory = StudyLogViewModelFactory(
             repository = app.repository,
             backupManager = app.backupManager,
+            settingsStore = app.settingsStore,
         )
 
         setContent {

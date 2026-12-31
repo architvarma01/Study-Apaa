@@ -1,5 +1,10 @@
 package com.example.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -57,9 +62,11 @@ import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.TodayScreen
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceElevated
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.BackupViewModel
@@ -101,6 +108,11 @@ fun StudyLogScaffold(factory: StudyLogViewModelFactory) {
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    val jumpToTodayWithDate: (String) -> Unit = { isoDate ->
+        todayViewModel.selectDate(isoDate)
+        navigateTo(AppDestination.Today)
     }
 
     BoxWithConstraints(
@@ -168,6 +180,7 @@ fun StudyLogScaffold(factory: StudyLogViewModelFactory) {
                                 historyViewModel = historyViewModel,
                                 backupViewModel = backupViewModel,
                                 snackbarHostState = snackbarHostState,
+                                onJumpToDate = jumpToTodayWithDate,
                             )
                         }
                     }
@@ -232,6 +245,7 @@ fun StudyLogScaffold(factory: StudyLogViewModelFactory) {
                         historyViewModel = historyViewModel,
                         backupViewModel = backupViewModel,
                         snackbarHostState = snackbarHostState,
+                        onJumpToDate = jumpToTodayWithDate,
                     )
                 }
             }
@@ -247,10 +261,27 @@ private fun StudyLogNavHost(
     historyViewModel: HistoryViewModel,
     backupViewModel: BackupViewModel,
     snackbarHostState: SnackbarHostState,
+    onJumpToDate: (String) -> Unit,
 ) {
     NavHost(
         navController = navController,
         startDestination = AppDestination.Today.route,
+        enterTransition = {
+            fadeIn(animationSpec = tween(220)) +
+                slideInHorizontally(animationSpec = tween(220)) { it / 16 }
+        },
+        exitTransition = {
+            fadeOut(animationSpec = tween(160)) +
+                slideOutHorizontally(animationSpec = tween(160)) { -it / 18 }
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = tween(220)) +
+                slideInHorizontally(animationSpec = tween(220)) { -it / 16 }
+        },
+        popExitTransition = {
+            fadeOut(animationSpec = tween(160)) +
+                slideOutHorizontally(animationSpec = tween(160)) { it / 18 }
+        },
     ) {
         composable(AppDestination.Today.route) {
             TodayScreen(viewModel = todayViewModel, snackbarHostState = snackbarHostState)
@@ -259,7 +290,11 @@ private fun StudyLogNavHost(
             PlansScreen(viewModel = plansViewModel, snackbarHostState = snackbarHostState)
         }
         composable(AppDestination.History.route) {
-            HistoryScreen(viewModel = historyViewModel, snackbarHostState = snackbarHostState)
+            HistoryScreen(
+                viewModel = historyViewModel,
+                snackbarHostState = snackbarHostState,
+                onJumpToDate = onJumpToDate,
+            )
         }
         composable(AppDestination.Backup.route) {
             BackupScreen(viewModel = backupViewModel, snackbarHostState = snackbarHostState)
@@ -270,12 +305,20 @@ private fun StudyLogNavHost(
 @Composable
 private fun ObsidianSnackbarHost(hostState: SnackbarHostState) {
     SnackbarHost(hostState = hostState) { data ->
-        Snackbar(
-            snackbarData = data,
-            containerColor = ObsidianSurface,
-            contentColor = TextPrimary,
-            actionColor = EmeraldBright,
+        Surface(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             shape = MaterialTheme.shapes.medium,
-        )
+            color = ObsidianSurfaceElevated,
+            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+            shadowElevation = 4.dp,
+        ) {
+            Snackbar(
+                snackbarData = data,
+                containerColor = ObsidianSurfaceElevated,
+                contentColor = TextPrimary,
+                actionColor = EmeraldBright,
+                shape = MaterialTheme.shapes.medium,
+            )
+        }
     }
 }

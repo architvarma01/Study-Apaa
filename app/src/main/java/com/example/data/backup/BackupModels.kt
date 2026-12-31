@@ -19,6 +19,11 @@ data class BackupPayload(
     val plans: List<StudyPlanEntity>,
     val sessions: List<StudySessionEntity>,
     val reviews: List<DailyReviewEntity>,
+    val dailyGoalMinutes: Int? = null,
+    val examName: String? = null,
+    val examDateIso: String? = null,
+    val customMistakeChips: List<String>? = null,
+    val customFixChips: List<String>? = null,
 ) {
     val totalRecords: Int
         get() = subjects.size + plans.size + sessions.size + reviews.size

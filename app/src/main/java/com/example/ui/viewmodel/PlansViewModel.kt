@@ -28,6 +28,7 @@ data class PlansUiState(
     val completedCount: Int = 0,
     val message: String? = null,
     val error: String? = null,
+    val undoEvent: UndoEvent? = null,
 ) {
     val completionFraction: Float
         get() = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount.toFloat()
@@ -37,7 +38,7 @@ class PlansViewModel(private val repository: StudyRepository) : ViewModel() {
 
     private val _selectedSubjectId = MutableStateFlow<Long?>(null)
     private val _selectedFilter = MutableStateFlow(PlanFilter.OPEN)
-    private val _feedback = MutableStateFlow<Pair<String?, String?>>(null to null)
+    private val _feedback = MutableStateFlow<PlansFeedback>(PlansFeedback())
 
     val uiState: StateFlow<PlansUiState> = combine(
         repository.allSubjects,
@@ -64,8 +65,9 @@ class PlansViewModel(private val repository: StudyRepository) : ViewModel() {
             plans = filtered,
             totalCount = scopedBySubject.size,
             completedCount = scopedBySubject.count { it.isCompleted },
-            message = feedback.first,
-            error = feedback.second,
+            message = feedback.message,
+            error = feedback.error,
+            undoEvent = feedback.undoEvent,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -82,7 +84,7 @@ class PlansViewModel(private val repository: StudyRepository) : ViewModel() {
     }
 
     fun clearFeedback() {
-        _feedback.value = null to null
+        _feedback.value = PlansFeedback()
     }
 
     fun savePlan(
@@ -106,23 +108,51 @@ class PlansViewModel(private val repository: StudyRepository) : ViewModel() {
                 completedAtMillis = completedAtMillis,
             )
                 .onSuccess {
-                    _feedback.value = (if (id == 0L) "Topic added to plan." else "Topic updated.") to null
+                    _feedback.value = PlansFeedback(
+                        message = if (id == 0L) "Topic added to plan." else "Topic updated.",
+                    )
                     onSuccess()
                 }
-                .onFailure { _feedback.value = null to (it.message ?: "Failed to save topic.") }
+                .onFailure {
+                    _feedback.value = PlansFeedback(error = it.message ?: "Failed to save topic.")
+                }
         }
     }
 
     fun toggleCompleted(plan: StudyPlanEntity) {
+        val next = !plan.isCompleted
         viewModelScope.launch {
-            repository.togglePlanCompleted(plan.id, !plan.isCompleted)
+            repository.togglePlanCompleted(plan.id, next)
+            _feedback.value = PlansFeedback(
+                undoEvent = UndoEvent(
+                    message = if (next) "Topic completed" else "Topic reopened",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.togglePlanCompleted(plan.id, !next)
+                        }
+                    },
+                ),
+            )
         }
     }
 
-    fun deletePlan(id: Long) {
+    fun deletePlan(plan: StudyPlanEntity) {
         viewModelScope.launch {
-            repository.deletePlan(id)
-            _feedback.value = "Topic deleted." to null
+            repository.deletePlan(plan.id)
+            _feedback.value = PlansFeedback(
+                undoEvent = UndoEvent(
+                    message = "Topic deleted",
+                    onUndo = {
+                        viewModelScope.launch { repository.restorePlan(plan) }
+                    },
+                ),
+            )
         }
     }
+
+    private data class PlansFeedback(
+        val message: String? = null,
+        val error: String? = null,
+        val undoEvent: UndoEvent? = null,
+    )
 }
