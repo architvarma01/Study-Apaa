@@ -1,0 +1,6 @@
+{
+  "name": "StudyLog",
+  "description": "100% offline study tracker and long-term academic archive built with Room, Jetpack Compose, and SAF JSON/ZIP backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">StudyLog</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_plans">Plans</string>
+    <string name="nav_history">History</string>
+    <string name="nav_backup">Backup</string>
+    <string name="action_log_session">Log Session</string>
+    <string name="action_daily_review">Daily Review</string>
+    <string name="action_add_subject">Add Subject</string>
+    <string name="action_add_plan">Add Topic</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_export_zip">Export ZIP Archive</string>
+    <string name="action_export_json">Export JSON File</string>
+    <string name="action_import_backup">Restore From File</string>
+    <string name="label_offline_badge">100% Offline</string>
+    <string name="label_today_focus">Today\'s Study</string>
+    <string name="label_subjects">Subjects</string>
+    <string name="label_sessions">Sessions</string>
+    <string name="label_reviews">Reviews</string>
+    <string name="label_plans">Study Plans</string>
+    <string name="label_history">Archive</string>
+    <string name="label_backup">Backup &amp; Archive</string>
+</resources>
