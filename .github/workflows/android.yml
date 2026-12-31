@@ -73,6 +73,15 @@ jobs:
           files: dist/StudyLog-debug.apk
           generate_release_notes: true
 
+      - name: Publish GitHub Release (branch push -> latest)
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: StudyLog Latest Build
+          files: dist/StudyLog-debug.apk
+          body: Automated debug APK build from the latest push to `${{ github.ref_name }}`.
+
       - name: Publish GitHub Release (manual dispatch)
         if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
