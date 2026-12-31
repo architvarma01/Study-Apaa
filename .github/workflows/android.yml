@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish a GitHub Release (e.g. v1.0.0)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -30,23 +36,48 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare debug keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon
 
+      - name: Rename APK for release
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/StudyLog-debug.apk
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: StudyLog-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/StudyLog-debug.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release (tagged builds)
+      - name: Publish GitHub Release (tag push)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-release@v2
+        uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/*.apk
+          files: dist/StudyLog-debug.apk
+          generate_release_notes: true
+
+      - name: Publish GitHub Release (manual dispatch)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: StudyLog ${{ inputs.release_tag }}
+          files: dist/StudyLog-debug.apk
           generate_release_notes: true
